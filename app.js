@@ -1,12 +1,22 @@
 'use strict';
 const sealed=true;
 let secret;
-async function readAsset(name){
- const version=name==='projects.json'?'?t='+Math.floor(Date.now()/60000):'';
- const response=await fetch(name+'.bin'+version,{cache:'no-cache'});
- if(!response.ok)throw Error('Network error');
- const body=new Uint8Array(await response.arrayBuffer());
+async function decryptAsset(name,body){
  return crypto.subtle.decrypt({name:'AES-GCM',iv:body.subarray(0,12),additionalData:new TextEncoder().encode(name)},secret,body.subarray(12));
+}
+async function readAsset(name){
+ const catalog=name==='projects.json';
+ const version=catalog?'?t='+Math.floor(Date.now()/60000):'?v='+document.documentElement.dataset.version;
+ for(let attempt=0;attempt<2;attempt++){
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),name.endsWith('.pdf')?45000:attempt?15000:5000);
+  try{
+   const response=await fetch(name+'.bin'+version,{signal:ctrl.signal,cache:attempt?'reload':'default'});
+   if(!response.ok)throw Error('Network error');
+   return await decryptAsset(name,new Uint8Array(await response.arrayBuffer()));
+  }catch(err){if(attempt)throw err}
+  finally{clearTimeout(timer)}
+ }
 }
 async function assetURL(name,type){
  return URL.createObjectURL(new Blob([await readAsset(name)],{type}));
@@ -91,45 +101,62 @@ async function video(p){
  document.title=p.en+' · Digital Humans';
  app.innerHTML=`<div class="viewer"><header class="watch-head"><div><div class="eyebrow">Digital Humans · ${back()}</div><h1>${p.en}</h1>
  <p class="note">${team(p)} · ${p.duration}</p></div><a class="btn" href="${p.video}" download>下载视频 · Download</a></header>
- <section class="stage"><video playsinline controls preload="metadata" aria-label="${p.en}" poster="${p.poster}"></video>
+ <section class="stage"><video playsinline controls preload="metadata" aria-label="${p.en}"></video>
  <p class="error" hidden>${tr('视频暂时无法播放，请尝试下载或联系助教。','Video unavailable. Try downloading it or contact the TA.')}</p>
  <div class="bar"><div class="tools">${p.track?'<button class="cc" aria-pressed="true">English CC</button>':''}${p.slides?action(p,'slides'):''}${p.chatlog?action(p,'chatlog'):''}</div>
  <button class="full">${icon('full')}全屏 · Fullscreen</button></div>
  ${p.track?'<p class="caption" lang="en"></p>':''}</section></div>`;
  const player=app.querySelector('video'),stage=app.querySelector('.stage'),full=app.querySelector('.full');
  player.onerror=()=>{app.querySelector('.error').hidden=false};
- if(p.track){
+ player.src=p.video;
+ assetURL(p.id+'.webp','image/webp').then(src=>{if(player.paused&&!player.currentTime)player.poster=src}).catch(()=>{});
+ if(p.track)try{
   const elem=document.createElement('track');elem.kind='captions';elem.srclang='en';elem.label='English';elem.src=await assetURL(p.id+'.vtt','text/vtt');player.append(elem);
   const cc=app.querySelector('.cc'),box=app.querySelector('.caption');
   elem.track.mode='hidden';
   elem.track.oncuechange=()=>{box.textContent=Array.from(elem.track.activeCues||[]).map(c=>c.text).join(' ')};
   cc.onclick=()=>{box.hidden=!box.hidden;cc.setAttribute('aria-pressed',String(!box.hidden))};
   document.onfullscreenchange=()=>{elem.track.mode=document.fullscreenElement&&!box.hidden?'showing':'hidden'};
- }
+ }catch{app.querySelector(".cc").hidden=true}
  full.onclick=async()=>{try{if(player.requestFullscreen)await player.requestFullscreen();else if(player.webkitEnterFullscreen)player.webkitEnterFullscreen();else await stage.requestFullscreen()}catch{full.hidden=true}};
- player.src=p.video;
 }
 async function reader(p){
- const pdf=await assetURL(p.id+'.pdf','application/pdf');
  document.title='PDF · '+p.en;
  app.innerHTML=`<div class="reader"><header class="pdf-head"><div class="name">${back()}<b>PDF</b><span title="${p.en}">${p.en}</span></div>
  <div class="actions"><span class="fine">${p.size} MB</span>${p.video?action(p,'video'):''}${p.chatlog?action(p,'chatlog'):''}<button class="compat"></button>
- <a class="btn" href="${pdf}" download="${p.en}.pdf">Download PDF</a></div></header>
- <iframe title="${p.en}" hidden></iframe><div class="pages" hidden></div></div>`;
+ <a class="btn" href="${p.slides}" download="${p.en}.pdf">Download PDF</a></div></header>
+ <iframe title="${p.en}" hidden></iframe><div class="pages"></div></div>`;
  const pages=app.querySelector('.pages'),frame=app.querySelector('iframe'),toggle=app.querySelector('.compat');
- function display(compat){
-  frame.hidden=compat;pages.hidden=!compat;
-  toggle.textContent=compat?tr('原版阅读','Native viewer'):tr('兼容阅读','Compatibility view');
-  if(!compat&&!frame.hasAttribute('src'))frame.src=pdf+'#view=FitH';
-  if(compat&&!pages.childElementCount){
-   pages.innerHTML=Array.from({length:p.pages},(_,idx)=>`<figure><img data-file="${p.id}-${idx+1}.webp" loading="lazy" alt="Slide ${idx+1}"><figcaption>${idx+1} / ${p.pages}</figcaption></figure>`).join('');
-   pages.querySelectorAll('img').forEach(async img=>{
-    try{img.src=await assetURL(img.dataset.file,'image/webp')}catch{img.alt='加载失败 · Reload to retry'}
-   });
+ const original=tr('原版阅读','Native viewer');
+ toggle.textContent=original;
+ toggle.hidden=navigator.pdfViewerEnabled===false;
+ toggle.onclick=async()=>{
+  if(!frame.hidden){
+   frame.hidden=true;pages.hidden=false;toggle.textContent=original;return;
+  }
+  toggle.disabled=true;toggle.textContent=tr('正在加载 PDF…','Loading PDF…');
+  try{
+   if(!frame.hasAttribute('src'))frame.src=(await assetURL(p.id+'.pdf','application/pdf'))+'#view=FitH';
+   frame.hidden=false;pages.hidden=true;toggle.textContent=tr('兼容阅读','Compatibility view');
+  }catch{toggle.textContent=tr('重试原版阅读','Retry native viewer')}
+  finally{toggle.disabled=false}
+ };
+ async function loadSlide(img){
+  try{img.src=await assetURL(img.dataset.file,'image/webp');await img.decode()}
+  catch{
+   const retry=document.createElement('button');
+   retry.textContent=tr('重新加载第 '+img.dataset.page+' 页','Retry slide '+img.dataset.page);
+   retry.onclick=()=>{retry.remove();loadSlide(img)};
+   img.before(retry);
   }
  }
- toggle.onclick=()=>display(pages.hidden);
- display(!navigator.pdfViewerEnabled||matchMedia('(max-width: 760px)').matches);
+ pages.innerHTML=Array.from({length:p.pages},(_,i)=>`<figure><img data-file="${p.id}-${i+1}.webp" data-page="${i+1}" alt="Slide ${i+1}" style="aspect-ratio:${p.ratios?.[i]||16/9}"><figcaption>${i+1} / ${p.pages}</figcaption></figure>`).join('');
+ const observer=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries)if(isIntersecting){
+   observer.unobserve(target);loadSlide(target);
+  }
+ },{root:pages,rootMargin:'250px'});
+ pages.querySelectorAll('img').forEach((img,i)=>i?observer.observe(img):loadSlide(img));
 }
 async function chatlog(p){
  const sections=JSON.parse(new TextDecoder().decode(await readAsset(p.id+'.chat.json')));
@@ -187,15 +214,32 @@ async function start(){
   }
   secret=await crypto.subtle.importKey('raw',new Uint8Array(location.hash.slice(1).match(/../g).map(s=>parseInt(s,16))),{name:'AES-GCM'},false,['decrypt']);
  }
- projects=JSON.parse(new TextDecoder().decode(await readAsset('projects.json')));
+ const packed=document.getElementById('catalog');
+ const decode=data=>JSON.parse(new TextDecoder().decode(data));
+ const refresh=async()=>decode(await readAsset('projects.json'));
+ projects=packed?decode(await decryptAsset('projects.json',Uint8Array.from(atob(packed.textContent),c=>c.charCodeAt(0)))):await refresh();
+ const requested=['video','slides','chatlog'].find(k=>params.has(k));
+ if(requested&&!projects.some(p=>p.id===params.get(requested)&&p[requested]))projects=await refresh();
  for(const key of ['video','slides','chatlog']){
   const p=projects.find(x=>x.id===params.get(key)&&x[key]);
   if(!p)continue;
-  if(key==='video'){p.poster=await assetURL(p.id+'.webp','image/webp');await video(p)}
+  if(key==='video')await video(p)
   else if(key==='slides')await reader(p);
   else await chatlog(p);
   return;
  }
  home();setInterval(deadline,1000);
+ if(packed){
+  const update=async()=>{
+   if(document.hidden)return;
+   const latest=await refresh().catch(()=>null);
+   if(!latest||JSON.stringify(latest)===JSON.stringify(projects))return;
+   const y=scrollY,focused=document.activeElement===app.querySelector('input');
+   projects=latest;home();scrollTo(0,y);
+   if(focused)app.querySelector('input').focus({preventScroll:true});
+  };
+  if(Date.now()-Number(packed.dataset.built)>60000)update();
+  setInterval(update,60000);
+ }
 }
 start().catch(()=>{app.innerHTML='<div class="wrap">加载失败 · Could not load projects. <button>重新加载 · Retry</button></div>';app.querySelector('button').onclick=()=>location.reload()});
