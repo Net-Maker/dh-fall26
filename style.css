@@ -100,3 +100,30 @@ input{font-size:1rem}.row,.row.wait{padding:16px;grid-template-columns:1fr;gap:1
 }
 @media(min-width:721px){.stage:has(.caption:not([hidden])) video{max-height:calc(100dvh - 315px);min-height:260px}}
 .stage video:fullscreen{width:100vw!important;height:100vh!important;max-height:none!important}
+.row.no-preview{grid-template-columns:minmax(0,1fr) auto}
+.row .actions>*{min-width:100px;padding:10px 12px}
+.log{max-width:1220px}
+.log-grid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:26px;align-items:start}
+.log-grid aside{position:sticky;top:18px}
+.log-grid .search{width:100%}
+.log nav{margin-top:12px}
+.log nav button{display:block;text-align:left;width:100%;padding:12px;background:none;border:none;border-bottom:1px solid var(--rule);border-radius:0;line-height:1.55}
+.log nav button:hover{background:#fff}
+.log .actions{flex-wrap:wrap;justify-content:flex-start}
+.transcript{min-width:0;overflow-wrap:anywhere}
+.transcript section{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:30px 36px;margin-bottom:22px;scroll-margin-top:16px}
+.transcript h2{font-size:1.4rem;line-height:1.4}
+.transcript h3,.transcript h4{margin:24px 0 10px}
+.transcript h4{border-top:1px solid var(--rule);padding-top:18px;color:var(--accent);font-weight:500}
+.transcript p{white-space:pre-wrap;line-height:1.8;margin-top:12px;overflow-wrap:anywhere}
+@media(max-width:1050px) and (min-width:951px){.row{grid-template-columns:160px minmax(0,1fr) auto;gap:16px}.row .actions>*{min-width:86px;padding-inline:8px}}
+@media(max-width:720px){
+ .row.no-preview{grid-template-columns:1fr}
+ .row .actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .row .actions>*{min-width:0;padding:10px 2px;font-size:.88rem;gap:5px}
+ .log-grid{grid-template-columns:1fr;gap:15px}.log-grid aside{position:static}
+ .transcript section{padding:20px 16px}.transcript h2{font-size:1.2rem}
+ .log nav button{padding:6px 9px;font-size:.87rem}
+ .log .actions>*{min-width:auto}
+}
+@media(max-width:400px){.row .actions svg{display:none}}

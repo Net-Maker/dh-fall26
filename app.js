@@ -1,7 +1,9 @@
 'use strict';
+const sealed=true;
 let secret;
 async function readAsset(name){
- const response=await fetch(name+'.bin',{cache:'no-cache'});
+ const version=name==='projects.json'?'?t='+Math.floor(Date.now()/60000):'';
+ const response=await fetch(name+'.bin'+version,{cache:'no-cache'});
  if(!response.ok)throw Error('Network error');
  const body=new Uint8Array(await response.arrayBuffer());
  return crypto.subtle.decrypt({name:'AES-GCM',iv:body.subarray(0,12),additionalData:new TextEncoder().encode(name)},secret,body.subarray(12));
@@ -9,13 +11,13 @@ async function readAsset(name){
 async function assetURL(name,type){
  return URL.createObjectURL(new Blob([await readAsset(name)],{type}));
 }
-
 const app=document.getElementById('app');
 const params=new URLSearchParams(location.search);
 let en=localStorage.getItem('dh-language')==='en';
 let mode='all', query='', projects=[];
 const tr=(zh,eng)=>en?eng:zh;
 const icon=(key)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({
+  chatlog:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 4v-4a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM6 8h10M6 13h6"/>',
   slides:'<path d="M5 2h9l5 5v15H5zM14 2v6h5M8 13h8M8 17h6"/>',
   video:'<circle cx="12" cy="12" r="9.5"/><path fill="currentColor" stroke="none" d="M10 7.7v8.6l6.5-4.3z"/>',
   search:'<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
@@ -59,10 +61,10 @@ function home(){
  app.querySelector('.list').onclick=e=>{if(e.target.closest('a'))sessionStorage.setItem('dh-restore',JSON.stringify({query,mode,y:scrollY}))};
 }
 function matches(p,key){
- return key==='all'||(key==='ready'?p.slides||p.video:!p.slides&&!p.video)
+ return key==='all'||(key==='ready'?p.slides||p.video||p.chatlog:!p.slides&&!p.video&&!p.chatlog)
 }
 function action(p,key){
- const label=key==='video'?'Video':'Slides';
+ const label={slides:'Slides',video:'Video',chatlog:'Chatlog'}[key];
  const text=icon(key)+label;
  return p[key]?`<a class="btn ${key==='video'?'play':''}" href="?${key}=${p.id}${location.hash}" aria-label="${team(p)} · ${label}">${text}</a>`:`<button disabled title="${tr('暂未上线','Not yet online')}">${text}</button>`;
 }
@@ -71,21 +73,27 @@ function rows(){
  const norm=s=>s.toLowerCase().replace(/[\s·、-]/g,'');
  const filtered=projects.filter(p=>matches(p,mode)&&norm([p.zh,p.en,p.code,...p.roman,...p.team].join(' ')).includes(norm(query)));
  app.querySelector('.list').innerHTML=filtered.map(p=>{
-  const url=p.video?'?video='+p.id+location.hash:p.slides?'?slides='+p.id+location.hash:'';
-  const preview=p.video?`<a class="preview" href="${url}" aria-label="${tr('播放','Play')} · ${p.en}"><img src="${p.poster}" alt=""><small>${p.duration}</small></a>`:p.slides?`<a class="preview" href="${url}"><img src="${p.poster}" alt="${p.en}"></a>`:'';
+  const url=p.video?'?video='+p.id+location.hash:p.slides?'?slides='+p.id+location.hash:p.chatlog?'?chatlog='+p.id+location.hash:'';
+  const preview=p.video?`<a class="preview" href="${url}" aria-label="${tr('播放','Play')} · ${p.en}"><img data-file="${p.id}.webp" alt=""><small>${p.duration}</small></a>`:p.slides?`<a class="preview" href="${url}"><img data-file="${p.id}-1.webp" alt="${p.en}"></a>`:'';
   const code=p.code==='自选'?tr('自选','Open'):p.code;
-  return `<article class="row ${url?'':'wait'}">${preview}<div><h2>${url?'<a href="'+url+'">'+p.en+'</a>':p.en}</h2>
+  return `<article class="row ${preview?'':'no-preview'} ${url?'':'wait'}">${preview}<div><h2>${url?'<a href="'+url+'">'+p.en+'</a>':p.en}</h2>
   <p class="sub"><span class="tag">${code}</span>${p.zh}</p><p class="team">${team(p)}</p></div>
-  <div class="actions">${action(p,'slides')}${action(p,'video')}</div></article>`;
+  <div class="actions">${action(p,'slides')}${action(p,'video')}${action(p,'chatlog')}</div></article>`;
  }).join('')||`<p class="empty">${tr('没有找到匹配的项目','No matching projects')}</p>`;
+ for(const img of app.querySelectorAll('.preview img')){
+  const file=img.dataset.file;
+  if(!previews.has(file))previews.set(file,assetURL(file,'image/webp'));
+  previews.get(file).then(src=>img.src=src).catch(()=>{previews.delete(file);img.hidden=true});
+ }
 }
+const previews=new Map();
 async function video(p){
  document.title=p.en+' · Digital Humans';
  app.innerHTML=`<div class="viewer"><header class="watch-head"><div><div class="eyebrow">Digital Humans · ${back()}</div><h1>${p.en}</h1>
  <p class="note">${team(p)} · ${p.duration}</p></div><a class="btn" href="${p.video}" download>下载视频 · Download</a></header>
  <section class="stage"><video playsinline controls preload="metadata" aria-label="${p.en}" poster="${p.poster}"></video>
  <p class="error" hidden>${tr('视频暂时无法播放，请尝试下载或联系助教。','Video unavailable. Try downloading it or contact the TA.')}</p>
- <div class="bar"><div class="tools">${p.track?'<button class="cc" aria-pressed="true">English CC</button>':''}${p.slides?action(p,'slides'):''}</div>
+ <div class="bar"><div class="tools">${p.track?'<button class="cc" aria-pressed="true">English CC</button>':''}${p.slides?action(p,'slides'):''}${p.chatlog?action(p,'chatlog'):''}</div>
  <button class="full">${icon('full')}全屏 · Fullscreen</button></div>
  ${p.track?'<p class="caption" lang="en"></p>':''}</section></div>`;
  const player=app.querySelector('video'),stage=app.querySelector('.stage'),full=app.querySelector('.full');
@@ -105,7 +113,7 @@ async function reader(p){
  const pdf=await assetURL(p.id+'.pdf','application/pdf');
  document.title='PDF · '+p.en;
  app.innerHTML=`<div class="reader"><header class="pdf-head"><div class="name">${back()}<b>PDF</b><span title="${p.en}">${p.en}</span></div>
- <div class="actions"><span class="fine">${p.size} MB</span>${p.video?action(p,'video'):''}<button class="compat"></button>
+ <div class="actions"><span class="fine">${p.size} MB</span>${p.video?action(p,'video'):''}${p.chatlog?action(p,'chatlog'):''}<button class="compat"></button>
  <a class="btn" href="${pdf}" download="${p.en}.pdf">Download PDF</a></div></header>
  <iframe title="${p.en}" hidden></iframe><div class="pages" hidden></div></div>`;
  const pages=app.querySelector('.pages'),frame=app.querySelector('iframe'),toggle=app.querySelector('.compat');
@@ -123,21 +131,71 @@ async function reader(p){
  toggle.onclick=()=>display(pages.hidden);
  display(!navigator.pdfViewerEnabled||matchMedia('(max-width: 760px)').matches);
 }
-async function start(){
- if(!/^#[a-f0-9]{64}$/.test(location.hash)){
- app.innerHTML='<div class="wrap"><h1>Digital Humans · Final Projects</h1><br>请使用课程群内的完整链接。<br>Please open the full link shared in class.</div>';return;
+async function chatlog(p){
+ const sections=JSON.parse(new TextDecoder().decode(await readAsset(p.id+'.chat.json')));
+ document.title='Chatlog · '+p.en;
+ app.innerHTML=`<div class="viewer log"><header class="watch-head"><div><div class="eyebrow">Digital Humans · ${back()}</div>
+ <h1>${p.en}</h1><p class="note">${team(p)} · ${tr('项目 AI 对话记录','Project AI chatlog')}</p></div>
+ <div class="actions">${p.slides?action(p,'slides'):''}${p.video?action(p,'video'):''}<a class="btn download" download="${p.id}-Chatlog.txt">${tr('下载记录','Download')}</a></div></header>
+ <div class="log-grid"><aside><label class="search">${icon('search')}<input type="search" aria-label="Search chatlog" placeholder="${tr('搜索对话','Search chatlog')}"></label>
+ <nav aria-label="Sections"></nav></aside><div class="transcript"></div></div></div>`;
+ const field=app.querySelector('input'),nav=app.querySelector('nav'),body=app.querySelector('.transcript');
+ const raw=sections.map(s=>s.title+'\n\n'+s.body).join('\n\n');
+ app.querySelector('.download').href=URL.createObjectURL(new Blob([raw],{type:'text/plain;charset=utf-8'}));
+ function render(){
+  body.replaceChildren();nav.replaceChildren();
+  const q=field.value.trim().toLowerCase();
+  for(const section of sections){
+   const block=document.createElement('section'),title=document.createElement('h2');
+   title.textContent=section.title;block.append(title);
+   const all=!q||section.title.toLowerCase().includes(q);
+   const parts=section.body.split(/\n(?=### |## )/);
+   for(const part of parts){
+    if(!all&&!part.toLowerCase().includes(q))continue;
+    const [heading,...lines]=part.split('\n');
+    const head=heading.match(/^(##|###)\s+(.+)/);
+    if(head){
+     const h=document.createElement(head[1]==='##'?'h3':'h4');
+     h.textContent=head[2];block.append(h);
+    }
+    const content=(head?lines.join('\n'):part).trim();
+    if(!content)continue;
+    const para=document.createElement('p');
+    const inline=/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g;
+    let last=0;
+    for(const token of content.matchAll(inline)){
+     para.append(content.slice(last,token.index));
+     const node=document.createElement(token[1]?'strong':'code');
+     node.textContent=token[1]||token[2];para.append(node);last=token.index+token[0].length;
+    }
+    para.append(content.slice(last));block.append(para);
+   }
+   if(block.childElementCount<2&&!all)continue;
+   const navItem=document.createElement('button');navItem.textContent=section.title;
+   navItem.onclick=()=>block.scrollIntoView({block:'start'});
+   nav.append(navItem);body.append(block);
+  }
+  if(!body.children.length)body.textContent=tr('没有匹配的对话','No matching messages');
+  nav.hidden=nav.childElementCount<=1;
  }
- secret=await crypto.subtle.importKey('raw',new Uint8Array(location.hash.slice(1).match(/../g).map(s=>parseInt(s,16))),{name:'AES-GCM'},false,['decrypt']);
+ field.oninput=render;render();
+}
+async function start(){
+ if(sealed){
+  if(!/^#[a-f0-9]{64}$/.test(location.hash)){
+   app.innerHTML='<div class="wrap"><h1>Digital Humans · Final Projects</h1><br>请使用课程群内的完整链接。<br>Please open the full link shared in class.</div>';return;
+  }
+  secret=await crypto.subtle.importKey('raw',new Uint8Array(location.hash.slice(1).match(/../g).map(s=>parseInt(s,16))),{name:'AES-GCM'},false,['decrypt']);
+ }
  projects=JSON.parse(new TextDecoder().decode(await readAsset('projects.json')));
- await Promise.all(projects.filter(p=>p.video||p.slides).map(async p=>{
- const key=p.video?p.id+'.webp':p.id+'-1.webp';
- p.poster=await assetURL(key,'image/webp');
- }));
-
- for(const key of ['video','slides']){
+ for(const key of ['video','slides','chatlog']){
   const p=projects.find(x=>x.id===params.get(key)&&x[key]);
-  if(p){if(key==='video')await video(p);else await reader(p);return;}
+  if(!p)continue;
+  if(key==='video'){p.poster=await assetURL(p.id+'.webp','image/webp');await video(p)}
+  else if(key==='slides')await reader(p);
+  else await chatlog(p);
+  return;
  }
  home();setInterval(deadline,1000);
 }
-start().catch(()=>{app.innerHTML='<div class="wrap">加载失败 · Could not load projects. <a href="./">重新加载 · Retry</a></div>'});
+start().catch(()=>{app.innerHTML='<div class="wrap">加载失败 · Could not load projects. <button>重新加载 · Retry</button></div>';app.querySelector('button').onclick=()=>location.reload()});
