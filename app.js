@@ -120,6 +120,41 @@ async function video(p){
  }catch{app.querySelector(".cc").hidden=true}
  full.onclick=async()=>{try{if(player.requestFullscreen)await player.requestFullscreen();else if(player.webkitEnterFullscreen)player.webkitEnterFullscreen();else await stage.requestFullscreen()}catch{full.hidden=true}};
 }
+function slideDemos(p,pages){
+ if(!p.demos?.length)return;
+ const visible=new IntersectionObserver(entries=>{
+  for(const e of entries)if(!e.isIntersecting)e.target.querySelectorAll('video').forEach(v=>v.pause());
+ },{root:pages});
+ for(const page of new Set(p.demos.map(d=>d.page))){
+  const figure=pages.children[page-1],img=figure.querySelector('img');
+  const stage=document.createElement('div');
+  stage.className='slide-stage';
+  img.before(stage);stage.append(img);
+  const demos=p.demos.filter(d=>d.page===page).map(d=>{
+   const video=document.createElement('video');
+   const [x,y,w,h]=d.box;
+   Object.assign(video.style,{left:x+'%',top:y+'%',width:w+'%',height:h+'%'});
+   video.playsInline=true;video.muted=true;video.loop=true;video.preload='none';
+   video.hidden=true;video.src=d.url;
+   video.onplaying=()=>{video.hidden=false};
+   video.onerror=()=>{video.hidden=true};
+   stage.append(video);return video;
+  });
+  const btn=document.createElement('button');
+  btn.className='demo-play';
+  const label=()=>{btn.textContent=demos.some(v=>!v.paused)?tr('暂停演示','Pause demo'):tr('▶ 播放演示','▶ Play demo')};
+  demos.forEach(v=>{v.onpause=label;v.onplay=label});
+  btn.onclick=async()=>{
+   if(demos.some(v=>!v.paused)){demos.forEach(v=>v.pause());return}
+   try{
+    await Promise.all(demos.map(v=>{if(v.error)v.load();return v.play()}));
+   }catch{
+    demos.forEach(v=>v.pause());btn.textContent=tr('重新播放','Retry demo');
+   }
+  };
+  label();figure.querySelector('figcaption').append(btn);visible.observe(figure);
+ }
+}
 async function reader(p){
  document.title='PDF · '+p.en;
  app.innerHTML=`<div class="reader"><header class="pdf-head"><div class="name">${back()}<b>PDF</b><span title="${p.en}">${p.en}</span></div>
@@ -151,6 +186,7 @@ async function reader(p){
   }
  }
  pages.innerHTML=Array.from({length:p.pages},(_,i)=>`<figure><img data-file="${p.id}-${i+1}.webp" data-page="${i+1}" alt="Slide ${i+1}" style="aspect-ratio:${p.ratios?.[i]||16/9}"><figcaption>${i+1} / ${p.pages}</figcaption></figure>`).join('');
+ slideDemos(p,pages);
  const observer=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries)if(isIntersecting){
    observer.unobserve(target);loadSlide(target);

@@ -127,3 +127,6 @@ input{font-size:1rem}.row,.row.wait{padding:16px;grid-template-columns:1fr;gap:1
  .log .actions>*{min-width:auto}
 }
 @media(max-width:400px){.row .actions svg{display:none}}
+.slide-stage{position:relative}
+.slide-stage video{position:absolute;object-fit:contain}
+.pages .demo-play{margin-left:16px;padding:6px 14px;font-size:.95rem}
