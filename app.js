@@ -97,19 +97,33 @@ function rows(){
  }
 }
 const previews=new Map();
-async function video(p){
+async function video(p,showDemo=!!p.demoVideo&&params.get('demo')==='1'){
+ const current=showDemo?p.demoVideo:{url:p.video,duration:p.duration};
+ const switcher=p.demoVideo?`<div class="tabs" role="group" aria-label="${tr('视频选择','Video selection')}" style="margin-bottom:12px">
+ <button data-demo="0" aria-pressed="${!showDemo}">${tr('汇报录像','Presentation')} · ${p.duration}</button>
+ <button data-demo="1" aria-pressed="${showDemo}">${tr('操作演示','Demo')} · ${p.demoVideo.duration}</button></div>`:'';
+
  document.title=p.en+' · Digital Humans';
  app.innerHTML=`<div class="viewer"><header class="watch-head"><div><div class="eyebrow">Digital Humans · ${back()}</div><h1>${p.en}</h1>
- <p class="note">${team(p)} · ${p.duration}</p></div><a class="btn" href="${p.video}" download>下载视频 · Download</a></header>
- <section class="stage"><video playsinline controls preload="metadata" aria-label="${p.en}"></video>
+ <p class="note">${team(p)} · ${current.duration}${p.silent?' · '+tr('无声演示','Silent demo'):''}</p></div><a class="btn" href="${current.url}" download>下载视频 · Download</a></header>
+ ${switcher}<section class="stage"><video playsinline controls preload="metadata" aria-label="${p.en}"></video>
  <p class="error" hidden>${tr('视频暂时无法播放，请尝试下载或联系助教。','Video unavailable. Try downloading it or contact the TA.')}</p>
- <div class="bar"><div class="tools">${p.track?'<button class="cc" aria-pressed="true">English CC</button>':''}${p.slides?action(p,'slides'):''}${p.chatlog?action(p,'chatlog'):''}</div>
+ <div class="bar"><div class="tools">${p.method?`<a class="btn" href="${p.method}" download>${tr('方法补充 · PDF','Method notes · PDF')}</a>`:' ' }${p.track?'<button class="cc" aria-pressed="true">English CC</button>':''}${p.slides?action(p,'slides'):''}${p.chatlog?action(p,'chatlog'):''}</div>
  <button class="full">${icon('full')}全屏 · Fullscreen</button></div>
  ${p.track?'<p class="caption" lang="en"></p>':''}</section></div>`;
  const player=app.querySelector('video'),stage=app.querySelector('.stage'),full=app.querySelector('.full');
  player.onerror=()=>{app.querySelector('.error').hidden=false};
- player.src=p.video;
- assetURL(p.id+'.webp','image/webp').then(src=>{if(player.paused&&!player.currentTime)player.poster=src}).catch(()=>{});
+ app.querySelectorAll('[data-demo]').forEach(button=>button.onclick=()=>{
+  const selectDemo=button.dataset.demo==='1';
+  if(selectDemo===showDemo)return;
+  player.pause();
+  const url=new URL(location.href);
+  if(selectDemo)url.searchParams.set('demo','1');else url.searchParams.delete('demo');
+  history.replaceState(null,'',url);
+  video(p,selectDemo);
+ });
+ player.src=current.url;
+ if(!showDemo)assetURL(p.id+'.webp','image/webp').then(src=>{if(player.paused&&!player.currentTime)player.poster=src}).catch(()=>{});
  if(p.track)try{
   const elem=document.createElement('track');elem.kind='captions';elem.srclang='en';elem.label='English';elem.src=await assetURL(p.id+'.vtt','text/vtt');player.append(elem);
   const cc=app.querySelector('.cc'),box=app.querySelector('.caption');
